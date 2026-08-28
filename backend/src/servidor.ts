@@ -1,10 +1,7 @@
 import express from 'express';
 import cors from 'cors';
-import { entorno, tieneApiFootball, tieneFootballData } from './config/env';
-import { rutaLigas } from './rutas/ligas';
-import { rutaPartidos } from './rutas/partidos';
+import { entorno, tieneFootballData, tieneSupabase } from './config/env';
 import { rutaEquipos } from './rutas/equipos';
-import { iniciarTrabajoDeRefresco } from './trabajos/refrescoProgramado';
 
 const app = express();
 
@@ -14,15 +11,11 @@ app.use(express.json());
 app.get('/api/salud', (_req, res) => {
   res.json({
     estado: 'ok',
-    proveedores: {
-      apiFootball: tieneApiFootball(),
-      footballData: tieneFootballData(),
-    },
+    footballData: tieneFootballData(),
+    supabase: tieneSupabase(),
   });
 });
 
-app.use('/api/ligas', rutaLigas);
-app.use('/api/partidos', rutaPartidos);
 app.use('/api/equipos', rutaEquipos);
 
 app.use((_req, res) => {
@@ -31,10 +24,12 @@ app.use((_req, res) => {
 
 app.listen(entorno.puerto, () => {
   console.log(`Servidor de Pronósticos Fútbol escuchando en http://localhost:${entorno.puerto}`);
-  if (!tieneApiFootball() && !tieneFootballData()) {
+  if (!tieneFootballData()) {
+    console.warn('[configuración] Falta FOOTBALL_DATA_KEY en .env: las búsquedas no encontrarán nada nuevo.');
+  }
+  if (!tieneSupabase()) {
     console.warn(
-      '[configuración] No hay ninguna clave de API configurada (.env). El sistema arrancará pero no tendrá datos hasta que agregues API_FOOTBALL_KEY o FOOTBALL_DATA_KEY.',
+      '[configuración] Faltan SUPABASE_URL/SUPABASE_KEY en .env: no habrá caché permanente, cada consulta irá directo a la API.',
     );
   }
-  iniciarTrabajoDeRefresco();
 });

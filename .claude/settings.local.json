@@ -11,7 +11,20 @@
       "Bash(curl -s http://localhost:4000/api/salud)",
       "Bash(curl -s http://localhost:4000/api/ligas)",
       "Bash(powershell -NoProfile -Command \"Get-Process -Id 8136 -ErrorAction SilentlyContinue | Select-Object Id,ProcessName,Path\")",
-      "Bash(powershell -NoProfile -Command 'Get-CimInstance Win32_Process -Filter \"Name='\\\\''node.exe'\\\\''\" | Where-Object { $_.CommandLine -like '\\\\''*servidor.ts*'\\\\'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }')"
+      "Bash(powershell -NoProfile -Command 'Get-CimInstance Win32_Process -Filter \"Name='\\\\''node.exe'\\\\''\" | Where-Object { $_.CommandLine -like '\\\\''*servidor.ts*'\\\\'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }')",
+      "Bash(cd \"/c/Users/Administrator/Documents/App de Apuesta\" && npm run build:backend 2>&1 | tail -100)",
+      "PowerShell(Get-NetTCPConnection -LocalPort 4000 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }; Start-Sleep -Seconds 1; \"done\")",
+      "Read(//tmp/**)",
+      "PowerShell(Get-NetTCPConnection -LocalPort 4000 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }; \"stopped\")",
+      "PowerShell(Get-NetTCPConnection -LocalPort 4000 -ErrorAction SilentlyContinue)",
+      "PowerShell(Stop-Process -Id 12468 -Force -ErrorAction SilentlyContinue)",
+      "Bash(cd \"/c/Users/Administrator/Documents/App de Apuesta/backend/src/cache/almacen\" && ls -la | head -50)",
+      "Bash(cd \"/c/Users/Administrator/Documents/App de Apuesta/backend/src/cache/almacen\" && echo \"--- serie-a \\(priority\\) ---\" && head -c 400 partidos_it-serie-a.json && echo && echo \"--- serie-b \\(non-priority\\) ---\" && cat partidos_it-serie-b.json)",
+      "Bash(curl -s \"http://localhost:4000/api/ligas/it-serie-a/partidos?pagina=1\")",
+      "Bash(curl -s http://localhost:4000/api/partidos/destacados)",
+      "Bash(cd \"/c/Users/Administrator/Documents/App de Apuesta/backend/src/cache/almacen\" && ls | grep estadisticas | head -20; echo \"count:\"; ls | grep -c estadisticas)",
+      "PowerShell(Get-NetTCPConnection -LocalPort 4000 -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }; \"ok\")",
+      "Bash(xargs cat)"
     ]
   }
 }

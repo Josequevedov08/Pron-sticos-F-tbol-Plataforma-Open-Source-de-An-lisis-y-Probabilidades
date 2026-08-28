@@ -8,8 +8,7 @@ interface Props {
 }
 
 const enlaces = [
-  { a: '/', texto: 'Inicio' },
-  { a: '/ligas', texto: 'Ligas y Copas' },
+  { a: '/', texto: 'Buscar' },
   { a: '/historial', texto: 'Mi Historial' },
   { a: '/manual', texto: 'Manual de Uso' },
 ];
