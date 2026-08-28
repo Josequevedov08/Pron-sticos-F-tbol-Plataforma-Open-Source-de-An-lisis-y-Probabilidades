@@ -1,35 +1,75 @@
 # ⚽ Pronósticos Fútbol — Plataforma Open Source de Análisis y Probabilidades
 
-Plataforma web open source, 100% en español, para analizar estadísticas de fútbol y generar **probabilidades propias**
-(no cuotas reales de casas de apuestas) usando exclusivamente APIs públicas y gratuitas.
+Plataforma web open source, 100% en español, para buscar un equipo de fútbol y analizar su próximo partido con
+**probabilidades propias** (no cuotas reales de casas de apuestas), usando exclusivamente una API pública gratuita
+de fútbol.
 
 > ⚠️ **Aviso**: las probabilidades mostradas son estimaciones estadísticas generadas por un modelo propio (Poisson +
 > forma reciente + historial de enfrentamientos). No son cuotas reales, no son asesoría financiera y no garantizan
 > resultados. Apueste responsablemente.
 
-## Arquitectura
+## Arquitectura: Búsqueda y Almacenamiento Acumulativo bajo Demanda
 
-- **Backend**: Node.js + Express + TypeScript. Se encarga de consultar las APIs externas, cachear los resultados en
-  disco (para respetar los límites de los planes gratuitos), calcular las probabilidades y exponer una API REST propia.
-- **Frontend**: React + Vite + TypeScript. Dashboard responsivo con modo claro/oscuro, sin llamar nunca directamente a
-  las APIs externas (así nunca se exponen las claves).
-- **Persistencia de Historial/Favoritos**: 100% en el navegador (`localStorage`), sin backend ni cuentas de usuario.
+- **Backend**: Node.js + Express + TypeScript. No hay ningún cron ni refresco masivo — cada consulta ocurre solo
+  cuando un usuario la pide.
+- **Supabase**: caché **permanente y acumulativa**. La primera vez que se busca un equipo o se consulta un cruce,
+  cuesta una llamada a la API y el resultado se guarda para siempre. Todas las consultas futuras se resuelven contra
+  Supabase primero.
+- **Frontend**: React + Vite + TypeScript. Una barra de búsqueda limpia → tarjeta de probabilidades del próximo
+  partido. Sin listados masivos de ligas ni carruseles automáticos.
+- **Persistencia de Historial/Favoritos del usuario**: 100% en el navegador (`localStorage`), sin backend ni cuentas.
+
+### Por qué football-data.org y no API-Football
+
+Se evaluó API-Football como proveedor, pero **verificado en vivo contra la API real**, su plan gratuito bloquea
+justo lo que esta app necesita:
+
+```
+GET /fixtures?team=529&next=1        → "Free plans do not have access to the Next parameter."
+GET /fixtures?team=529&season=2025   → "Free plans do not have access to this season, try from 2022 to 2024."
+GET /teams/statistics?...season=2025 → mismo bloqueo de temporada
+GET /fixtures/headtohead?...&last=5  → "Free plans do not have access to the Last parameter."
+```
+
+Es decir: con el plan gratuito de API-Football **no se puede obtener el próximo partido, estadísticas ni historial
+reciente de la temporada en curso** de ningún equipo — solo datos históricos de 2022-2024. Por eso el único
+proveedor de datos en vivo es **football-data.org**, cuyo plan gratuito sí cubre la temporada actual, a cambio de
+cubrir menos competiciones (~12, ver abajo). Como tampoco expone un endpoint de "estadísticas de equipo", esta app
+calcula las estadísticas ella misma a partir del historial real de partidos finalizados
+(`backend/src/analitica/calculoForma.ts`) — más transparente además.
+
+### Cobertura actual
+
+Solo se pueden buscar equipos de las competiciones del plan gratuito (TIER_ONE) de football-data.org: Premier
+League, Championship, LaLiga, Bundesliga, Serie A, Ligue 1, Eredivisie, Primeira Liga, Brasileirão, Champions
+League, Eurocopa y Mundial. Esto incluye clubes como Barcelona, Real Madrid, Villarreal, Bayern, PSG, Juventus, etc.
+Fuera de esas competiciones no hay datos de temporada actual disponibles gratis en ningún proveedor conocido.
 
 ## Requisitos previos
 
 - Node.js 18 o superior
-- Dos claves de API **gratuitas** (ninguna requiere tarjeta de crédito para el plan free):
-  1. **API-Football** (fuente principal, vía RapidAPI): <https://rapidapi.com/api-sports/api/api-football>
-  2. **football-data.org** (fuente de respaldo para ligas top europeas): <https://www.football-data.org/client/register>
+- Una clave **gratuita** de [football-data.org](https://www.football-data.org/client/register)
+- Un proyecto **gratuito** de [Supabase](https://supabase.com)
 
-Puedes arrancar el proyecto con una sola de las dos claves; el sistema omite limpiamente lo que no pueda obtener.
+## Configurar Supabase
+
+1. Crea un proyecto gratuito en <https://supabase.com/dashboard>.
+2. Aplica los esquemas ejecutando, en orden, el contenido de `backend/supabase/migrations/*.sql` en el **SQL
+   Editor** de tu proyecto.
+3. En *Project Settings → API* copia:
+   - **Project URL** → va en `SUPABASE_URL`.
+   - **service_role** (clave secreta) → va en `SUPABASE_KEY`.
+
+   ⚠️ Usa siempre la clave **service_role**, nunca la `anon`/pública, y nunca la subas a un repositorio público ni
+   la pongas en código de frontend: el esquema no tiene políticas de RLS para otros roles, así que solo la service
+   role puede leer/escribir.
 
 ## Instalación
 
 ```bash
 npm install
 cp backend/.env.example backend/.env
-# Edita backend/.env y pega tus claves API_FOOTBALL_KEY / FOOTBALL_DATA_KEY
+# Edita backend/.env: pega FOOTBALL_DATA_KEY, SUPABASE_URL y SUPABASE_KEY
 ```
 
 ## Ejecutar en desarrollo
@@ -44,40 +84,29 @@ npm run dev:backend
 npm run dev:frontend
 ```
 
-Abre `http://localhost:5173`. El frontend redirige las llamadas `/api/*` al backend (`http://localhost:4000`).
+Abre `http://localhost:5173`. La primera búsqueda de equipo sincroniza el catálogo (~12 requests a
+football-data.org, throttled a 9/minuto por su límite de plan gratuito) y puede tardar cerca de un minuto; todas las
+búsquedas siguientes son instantáneas porque se resuelven contra Supabase.
 
-## Límite de requests y caché
+## Cómo funciona el ahorro de cuota
 
-El plan gratuito de API-Football permite ~100 requests/día. El backend nunca llama a las APIs externas por cada visita:
-un trabajo programado (`backend/src/trabajos/refrescoProgramado.ts`) refresca la caché en disco por lotes, priorizando
-las competiciones con datos más viejos, y se detiene antes de agotar la cuota configurada. Ajusta
-`HORAS_ENTRE_REFRESCOS` en tu `.env` según tu plan.
-
-## Completar los IDs de competiciones pendientes
-
-`backend/src/config/competiciones.ts` contiene el listado completo de ligas/copas/selecciones soportadas. Las que
-tienen `idApiFootball: null` todavía no tienen su ID numérico confirmado. Para resolverlos:
-
-```bash
-cd backend
-npx tsx src/utilidades/buscarLigaId.ts "nombre de la liga"
-```
-
-Copia el ID que te interese en `competiciones.ts`. Mientras el ID sea `null`, esa competición se omite limpiamente sin
-romper el resto del sistema.
+1. **Buscar equipo** (`GET /api/equipos/buscar?q=`): consulta directa a Supabase (`catalogo_equipos`), sin costo de
+   API salvo la sincronización única inicial.
+2. **Ver equipo** (`GET /api/equipos/:id`): reutiliza el próximo partido, las estadísticas de ambos equipos y el
+   historial de enfrentamientos directos ya guardados en Supabase, siempre que no estén vencidos
+   (`TTL_PROXIMO_PARTIDO_HORAS`, `TTL_ESTADISTICAS_HORAS` en tu `.env`). El historial de enfrentamientos directos es
+   **acumulativo**: una vez se descubre un cruce, se reutiliza para siempre.
 
 ## Estructura del proyecto
 
-Ver el árbol de carpetas comentado dentro de cada `src/` — `backend/src` sigue el flujo
-proveedor → caché → motor de probabilidad → rutas, y `frontend/src` sigue páginas → componentes → servicios.
+- `backend/src/proveedores/footballData.ts` — único proveedor de datos en vivo.
+- `backend/src/analitica/calculoForma.ts` — calcula promedios de goles y forma reciente desde el historial real.
+- `backend/src/analitica/motorProbabilidad.ts` — modelo de Poisson + forma + H2H.
+- `backend/src/repositorios/equiposRepo.ts` — toda la lectura/escritura de Supabase.
+- `backend/src/rutas/equipos.ts` — orquesta: Supabase primero, API si falta o está vencido.
+- `frontend/src/paginas/Inicio.tsx` — buscador.
+- `frontend/src/componentes/equipo/PerfilEquipo.tsx` — tarjeta de probabilidades individual.
 
 ## Contribuir
 
 Este es un proyecto open source (licencia MIT). Ver [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Roadmap / próximos pasos sugeridos
-
-- Completar los IDs de competiciones marcados como `null`.
-- Añadir más fuentes gratuitas para mejorar cobertura de ligas menores.
-- Tests automatizados del motor de probabilidad (`backend/src/analitica`).
-- Soporte multi-idioma (fuera de alcance de la v1, que es 100% español).

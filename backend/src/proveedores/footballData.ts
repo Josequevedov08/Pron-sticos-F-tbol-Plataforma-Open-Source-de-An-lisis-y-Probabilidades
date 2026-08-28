@@ -1,110 +1,179 @@
 import axios from 'axios';
 import { entorno, tieneFootballData } from '../config/env';
-import type {
-  ProveedorDatosFutbol,
-  Partido,
-  FilaTabla,
-  LlaveEliminatoria,
-  EstadisticasEquipo,
-  Equipo,
-  EstadoPartido,
-} from '../modelos/tipos';
+import type { Partido, Equipo, EstadoPartido, EquipoCatalogo } from '../modelos/tipos';
 
 /**
- * Adaptador de respaldo para football-data.org.
+ * football-data.org es el único proveedor de datos en vivo.
  *
- * El plan gratuito de football-data.org solo cubre un subgrupo de ligas top
- * europeas (ver `idFootballDataOrg` en `config/competiciones.ts`) y no expone
- * estadísticas de equipo detalladas ni head-to-head en su nivel gratuito, por
- * lo que esas funciones devuelven vacío/null: el motor de probabilidad debe
- * tolerar esto y apoyarse en API-Football cuando esté disponible.
+ * Se descartó API-Football: su plan gratuito bloquea el parámetro `next`
+ * (próximo partido), restringe `season` a 2022-2024 (nada de temporada
+ * actual) y bloquea `last` en head-to-head — verificado en vivo contra la
+ * API real, no es una suposición. football-data.org sí entrega temporada
+ * actual para las competiciones de su plan gratuito (TIER_ONE), a costa de
+ * cubrir menos ligas (~12): Premier League, Championship, LaLiga,
+ * Bundesliga, Serie A, Ligue 1, Eredivisie, Primeira Liga, Brasileirão,
+ * Champions League, Eurocopa y Mundial. Fuera de esas competiciones no hay
+ * datos de temporada actual disponibles gratis en ningún proveedor conocido.
+ *
+ * Como el plan gratuito tampoco expone un endpoint de estadísticas de
+ * equipo, las estadísticas para el motor de probabilidad se calculan
+ * nosotros mismos a partir del historial de partidos finalizados
+ * (ver `analitica/calculoForma.ts`), en vez de depender de un endpoint que
+ * no existe en el plan gratuito de nadie.
  */
 
 const CLIENTE = axios.create({
   baseURL: 'https://api.football-data.org/v4',
-  headers: { 'X-Auth-Token': entorno.footballDataKey },
+  headers: entorno.footballDataKey ? { 'X-Auth-Token': entorno.footballDataKey } : {},
   timeout: 10_000,
 });
+
+// football-data.org limita el plan gratuito a ~10 requests/minuto. Se encola en vez de dejar que el
+// servidor responda 429.
+const MAX_LLAMADAS_POR_MINUTO = 9;
+const VENTANA_MS = 60_000;
+const historialLlamadas: number[] = [];
+
+async function esperarTurno(): Promise<void> {
+  const ahora = Date.now();
+  while (historialLlamadas.length > 0 && ahora - historialLlamadas[0] > VENTANA_MS) {
+    historialLlamadas.shift();
+  }
+  if (historialLlamadas.length >= MAX_LLAMADAS_POR_MINUTO) {
+    const esperaMs = VENTANA_MS - (ahora - historialLlamadas[0]) + 250;
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, esperaMs)));
+    return esperarTurno();
+  }
+  historialLlamadas.push(Date.now());
+}
+
+async function conGuardas<T>(etiqueta: string, accion: () => Promise<T>, valorPorDefecto: T): Promise<T> {
+  if (!tieneFootballData()) return valorPorDefecto;
+  try {
+    await esperarTurno();
+    return await accion();
+  } catch (error: any) {
+    const status = error?.response?.status;
+    if (status === 401 || status === 403) {
+      console.warn(`[football-data.org] Clave inválida o sin permiso (HTTP ${status}) en "${etiqueta}". Revisa FOOTBALL_DATA_KEY en tu .env.`);
+    } else if (status === 429) {
+      console.warn(`[football-data.org] Límite de requests por minuto alcanzado en "${etiqueta}"; se omite esta vez.`);
+    } else {
+      console.warn(`[football-data.org] Falló "${etiqueta}": ${error?.message ?? error}`);
+    }
+    return valorPorDefecto;
+  }
+}
 
 function mapearEstado(estado: string): EstadoPartido {
   if (['IN_PLAY', 'PAUSED'].includes(estado)) return 'en_juego';
   if (estado === 'FINISHED') return 'finalizado';
   if (estado === 'POSTPONED') return 'aplazado';
   if (['CANCELLED', 'SUSPENDED'].includes(estado)) return 'cancelado';
-  return 'programado';
+  return 'programado'; // SCHEDULED, TIMED
 }
 
 function mapearEquipo(equipo: any): Equipo {
   return { id: equipo.id, nombre: equipo.name, escudoUrl: equipo.crest };
 }
 
-function mapearPartido(partido: any, competicionId: string): Partido {
+function mapearPartido(match: any): Partido {
+  const temporada = match.season?.startDate ? new Date(match.season.startDate).getFullYear() : null;
   return {
-    id: partido.id,
-    competicionId,
-    fechaHoraIso: partido.utcDate,
-    estado: mapearEstado(partido.status),
-    local: mapearEquipo(partido.homeTeam),
-    visitante: mapearEquipo(partido.awayTeam),
-    golesLocal: partido.score?.fullTime?.home ?? null,
-    golesVisitante: partido.score?.fullTime?.away ?? null,
-    ronda: partido.stage,
+    id: match.id,
+    competicionNombre: match.competition?.name ?? 'Desconocida',
+    ligaIdProveedor: match.competition?.id ?? null,
+    temporada,
+    fechaHoraIso: match.utcDate,
+    estado: mapearEstado(match.status),
+    local: mapearEquipo(match.homeTeam),
+    visitante: mapearEquipo(match.awayTeam),
+    golesLocal: match.score?.fullTime?.home ?? null,
+    golesVisitante: match.score?.fullTime?.away ?? null,
   };
 }
 
-async function obtenerPartidosProximos(idCompeticion: number, competicionId: string, dias: number): Promise<Partido[]> {
-  const hoy = new Date();
-  const desde = hoy.toISOString().slice(0, 10);
-  const hasta = new Date(hoy.getTime() + dias * 86_400_000).toISOString().slice(0, 10);
-  const { data } = await CLIENTE.get(`/competitions/${idCompeticion}/matches`, {
-    params: { dateFrom: desde, dateTo: hasta },
-  });
-  return (data.matches ?? []).map((m: any) => mapearPartido(m, competicionId));
+/** Códigos de competición incluidos en el plan gratuito (TIER_ONE) — se piden dinámicamente, nunca hardcoded. */
+async function obtenerCompeticionesLibres(): Promise<string[]> {
+  return conGuardas(
+    'competiciones-libres',
+    async () => {
+      const { data } = await CLIENTE.get('/competitions');
+      return (data.competitions ?? []).filter((c: any) => c.plan === 'TIER_ONE').map((c: any) => c.code as string);
+    },
+    [],
+  );
 }
 
-async function obtenerTablaPosiciones(idCompeticion: number): Promise<FilaTabla[]> {
-  const { data } = await CLIENTE.get(`/competitions/${idCompeticion}/standings`);
-  const tabla = data.standings?.find((s: any) => s.type === 'TOTAL')?.table ?? [];
-  return tabla.map((fila: any): FilaTabla => ({
-    posicion: fila.position,
-    equipo: mapearEquipo(fila.team),
-    jugados: fila.playedGames,
-    ganados: fila.won,
-    empatados: fila.draw,
-    perdidos: fila.lost,
-    golesFavor: fila.goalsFor,
-    golesContra: fila.goalsAgainst,
-    diferenciaGoles: fila.goalDifference,
-    puntos: fila.points,
-    forma: fila.form ?? undefined,
-  }));
+/** Todo el roster de una competición — usado para construir el catálogo de búsqueda. */
+async function obtenerEquiposDeCompeticion(codigo: string): Promise<EquipoCatalogo[]> {
+  return conGuardas(
+    `equipos-competicion:${codigo}`,
+    async () => {
+      const { data } = await CLIENTE.get(`/competitions/${codigo}/teams`);
+      return (data.teams ?? []).map((t: any) => ({ ...mapearEquipo(t), competenciaCodigo: codigo }));
+    },
+    [],
+  );
 }
 
-// No disponible en el plan gratuito: se delega en API-Football cuando exista clave.
-async function obtenerCuadroEliminatoria(): Promise<LlaveEliminatoria[]> {
-  return [];
+/**
+ * Sincroniza el catálogo completo (todas las competiciones libres). Costoso (~12 requests); se llama
+ * solo una vez. Un mismo club puede aparecer en más de una competición (ej. Real Madrid en LaLiga y en
+ * la Champions League), así que se deduplica por ID antes de devolver la lista.
+ */
+async function sincronizarCatalogoCompleto(): Promise<EquipoCatalogo[]> {
+  const codigos = await obtenerCompeticionesLibres();
+  const porId = new Map<number, EquipoCatalogo>();
+  for (const codigo of codigos) {
+    for (const equipo of await obtenerEquiposDeCompeticion(codigo)) {
+      if (!porId.has(equipo.id)) porId.set(equipo.id, equipo);
+    }
+  }
+  return Array.from(porId.values());
 }
 
-async function obtenerEstadisticasEquipo(): Promise<EstadisticasEquipo | null> {
-  return null;
+async function obtenerProximoPartido(equipoId: number): Promise<Partido | null> {
+  return conGuardas(
+    `proximo-partido:${equipoId}`,
+    async () => {
+      const { data } = await CLIENTE.get(`/teams/${equipoId}/matches`, { params: { status: 'SCHEDULED', limit: 1 } });
+      const match = data.matches?.[0];
+      return match ? mapearPartido(match) : null;
+    },
+    null,
+  );
 }
 
-async function obtenerHistorialEnfrentamientos(): Promise<Partido[]> {
-  return [];
+/** Últimos partidos finalizados de un equipo — insumo para calcular sus estadísticas nosotros mismos. */
+async function obtenerUltimosPartidosFinalizados(equipoId: number, limite: number): Promise<Partido[]> {
+  return conGuardas(
+    `ultimos-finalizados:${equipoId}`,
+    async () => {
+      const { data } = await CLIENTE.get(`/teams/${equipoId}/matches`, { params: { status: 'FINISHED', limit: limite } });
+      return (data.matches ?? []).map(mapearPartido);
+    },
+    [],
+  );
 }
 
-async function buscarEquipos(consulta: string): Promise<Equipo[]> {
-  const { data } = await CLIENTE.get('/teams', { params: { name: consulta } });
-  return (data.teams ?? []).map(mapearEquipo);
+/** Historial de enfrentamientos directos, a partir del ID de un partido concreto entre esos dos equipos. */
+async function obtenerHistorialEnfrentamientos(partidoId: number): Promise<Partido[]> {
+  return conGuardas(
+    `h2h:${partidoId}`,
+    async () => {
+      const { data } = await CLIENTE.get(`/matches/${partidoId}/head2head`, { params: { limit: 10 } });
+      return (data.matches ?? []).map(mapearPartido);
+    },
+    [],
+  );
 }
 
-export const proveedorFootballData: ProveedorDatosFutbol = {
+export const proveedorFootballData = {
   nombre: 'football-data.org',
   disponible: tieneFootballData,
-  obtenerPartidosProximos,
-  obtenerTablaPosiciones: (idCompeticion) => obtenerTablaPosiciones(idCompeticion),
-  obtenerCuadroEliminatoria,
-  obtenerEstadisticasEquipo,
+  sincronizarCatalogoCompleto,
+  obtenerProximoPartido,
+  obtenerUltimosPartidosFinalizados,
   obtenerHistorialEnfrentamientos,
-  buscarEquipos,
 };

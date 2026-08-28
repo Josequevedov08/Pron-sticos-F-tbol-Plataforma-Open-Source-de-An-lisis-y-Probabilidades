@@ -38,36 +38,50 @@ export function Buscador({ onSeleccionarEquipo }: Props) {
   }, [consulta]);
 
   return (
-    <div style={{ position: 'relative', width: '100%', maxWidth: 420 }}>
-      <input
-        type="search"
-        placeholder="Buscar un equipo (ej. Barcelona)…"
-        value={consulta}
-        onChange={(e) => setConsulta(e.target.value)}
-        onFocus={() => resultados.length > 0 && setAbierto(true)}
-        style={{
-          width: '100%',
-          padding: '10px 14px',
-          borderRadius: 10,
-          border: '1px solid var(--color-borde)',
-          background: 'var(--color-superficie)',
-          color: 'var(--color-texto)',
-          fontSize: 14,
-        }}
-      />
-      {abierto && (consulta.trim().length >= 2) && (
+    <div style={{ position: 'relative', width: '100%', maxWidth: 560 }}>
+      <div style={{ position: 'relative' }}>
+        <span
+          aria-hidden
+          style={{
+            position: 'absolute',
+            left: 16,
+            top: '50%',
+            transform: 'translateY(-50%)',
+            color: 'var(--color-texto-secundario)',
+            fontSize: 15,
+            pointerEvents: 'none',
+          }}
+        >
+          ⌕
+        </span>
+        <input
+          type="search"
+          placeholder="Buscar un equipo (ej. Barcelona)…"
+          value={consulta}
+          onChange={(e) => setConsulta(e.target.value)}
+          onFocus={() => resultados.length > 0 && setAbierto(true)}
+          style={{
+            width: '100%',
+            padding: '14px 16px 14px 40px',
+            borderRadius: 12,
+            fontSize: 15,
+          }}
+        />
+      </div>
+      {abierto && consulta.trim().length >= 2 && (
         <div
           className="tarjeta"
-          style={{ position: 'absolute', top: '110%', left: 0, right: 0, zIndex: 30, maxHeight: 320, overflowY: 'auto' }}
+          style={{ position: 'absolute', top: 'calc(100% + 8px)', left: 0, right: 0, zIndex: 30, maxHeight: 320, overflowY: 'auto', textAlign: 'left' }}
         >
-          {cargando && <div style={{ padding: 12, color: 'var(--color-texto-secundario)' }}>Buscando…</div>}
+          {cargando && <div style={{ padding: 14, color: 'var(--color-texto-secundario)', fontSize: 13.5 }}>Buscando…</div>}
           {!cargando && resultados.length === 0 && (
-            <div style={{ padding: 12, color: 'var(--color-texto-secundario)' }}>
-              Sin coincidencias en las fuentes disponibles.
+            <div style={{ padding: 14, color: 'var(--color-texto-secundario)', fontSize: 13.5 }}>
+              Sin coincidencias. Por ahora solo cubrimos equipos de las principales ligas europeas, Champions League,
+              Eurocopa y Mundial.
             </div>
           )}
           {!cargando &&
-            resultados.map((equipo) => (
+            resultados.map((equipo, i) => (
               <button
                 key={equipo.id}
                 onClick={() => {
@@ -75,18 +89,22 @@ export function Buscador({ onSeleccionarEquipo }: Props) {
                   setAbierto(false);
                   setConsulta(equipo.nombre);
                 }}
+                onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--color-superficie-alterna)')}
+                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
                   gap: 10,
                   width: '100%',
-                  padding: '10px 14px',
+                  padding: '11px 14px',
                   background: 'transparent',
                   border: 'none',
-                  borderBottom: '1px solid var(--color-borde)',
+                  borderBottom: i === resultados.length - 1 ? 'none' : '1px solid var(--color-borde)',
                   color: 'var(--color-texto)',
                   cursor: 'pointer',
                   textAlign: 'left',
+                  fontSize: 14,
+                  transition: 'background-color 0.1s ease',
                 }}
               >
                 <EscudoEquipo url={equipo.escudoUrl} nombre={equipo.nombre} tamano={24} />

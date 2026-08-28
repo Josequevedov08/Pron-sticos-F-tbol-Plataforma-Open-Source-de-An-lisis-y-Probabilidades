@@ -1,33 +1,41 @@
+/*
+ * Sistema de diseño: dark mode puro estilo shadcn/ui (paleta zinc + acento emerald).
+ * El modo oscuro es el look por defecto de la marca; el claro (activado con el
+ * selector de tema) es una variante equivalente sobre fondo blanco.
+ */
 :root {
-  --color-fondo: #f5f7fa;
-  --color-superficie: #ffffff;
-  --color-superficie-alterna: #eef1f6;
-  --color-texto: #1a1d23;
-  --color-texto-secundario: #5b6472;
-  --color-borde: #e1e5eb;
-  --color-primario: #1f6feb;
+  /* Dark (por defecto) — zinc-950/900/800 + emerald-500 */
+  --color-fondo: #000000;
+  --color-superficie: #18181b; /* zinc-900 */
+  --color-superficie-alterna: #202023; /* zinc-800/ish, para inputs y hover */
+  --color-texto: #fafafa; /* zinc-50 */
+  --color-texto-secundario: #a1a1aa; /* zinc-400 */
+  --color-borde: #27272a; /* zinc-800 */
+  --color-primario: #10b981; /* emerald-500 */
   --color-primario-texto: #ffffff;
-  --color-exito: #1a9c5c;
-  --color-peligro: #d1373f;
-  --color-advertencia: #b8860b;
-  --sombra-tarjeta: 0 1px 3px rgba(20, 24, 32, 0.08), 0 1px 2px rgba(20, 24, 32, 0.06);
+  --color-exito: #10b981;
+  --color-peligro: #f87171;
+  --color-advertencia: #fbbf24;
+  --anillo-foco: rgba(16, 185, 129, 0.35);
+  --sombra-tarjeta: 0 1px 2px rgba(0, 0, 0, 0.4);
   --radio-borde: 12px;
-  --fuente-base: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --fuente-base: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
 }
 
-[data-tema='oscuro'] {
-  --color-fondo: #12141a;
-  --color-superficie: #1a1d24;
-  --color-superficie-alterna: #21252e;
-  --color-texto: #eef1f6;
-  --color-texto-secundario: #9aa3b2;
-  --color-borde: #2c313c;
-  --color-primario: #4b9bff;
-  --color-primario-texto: #0b1220;
-  --color-exito: #35c98a;
-  --color-peligro: #ff6b6f;
-  --color-advertencia: #e0af3a;
-  --sombra-tarjeta: 0 1px 3px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.4);
+[data-tema='claro'] {
+  --color-fondo: #ffffff;
+  --color-superficie: #ffffff;
+  --color-superficie-alterna: #f4f4f5; /* zinc-100 */
+  --color-texto: #09090b; /* zinc-950 */
+  --color-texto-secundario: #71717a; /* zinc-500 */
+  --color-borde: #e4e4e7; /* zinc-200 */
+  --color-primario: #059669; /* emerald-600, más contraste sobre blanco */
+  --color-primario-texto: #ffffff;
+  --color-exito: #059669;
+  --color-peligro: #dc2626;
+  --color-advertencia: #d97706;
+  --anillo-foco: rgba(5, 150, 105, 0.2);
+  --sombra-tarjeta: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
 * {
@@ -46,14 +54,20 @@ body {
   color: var(--color-texto);
   font-family: var(--fuente-base);
   transition: background-color 0.2s ease, color 0.2s ease;
+  -webkit-font-smoothing: antialiased;
 }
 
 a {
   color: var(--color-primario);
 }
 
-button {
-  font-family: inherit;
+h1,
+h2,
+h3,
+h4,
+h5 {
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .contenedor {
@@ -67,4 +81,40 @@ button {
   border: 1px solid var(--color-borde);
   border-radius: var(--radio-borde);
   box-shadow: var(--sombra-tarjeta);
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+input,
+textarea,
+select {
+  font-family: inherit;
+  background: var(--color-superficie-alterna);
+  border: 1px solid var(--color-borde);
+  color: var(--color-texto);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--color-texto-secundario);
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  border-color: var(--color-primario);
+  box-shadow: 0 0 0 3px var(--anillo-foco);
+}
+
+::selection {
+  background: var(--color-primario);
+  color: var(--color-primario-texto);
 }

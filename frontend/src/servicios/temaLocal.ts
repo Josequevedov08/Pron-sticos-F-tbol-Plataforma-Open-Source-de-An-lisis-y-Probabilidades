@@ -7,10 +7,11 @@ export function obtenerTemaGuardado(): Tema {
     const guardado = localStorage.getItem(CLAVE);
     if (guardado === 'claro' || guardado === 'oscuro') return guardado;
   } catch {
-    // localStorage no disponible (modo privado, etc.): se usa claro por defecto.
+    // localStorage no disponible (modo privado, etc.): se usa oscuro por defecto.
   }
-  const prefiereOscuro = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-  return prefiereOscuro ? 'oscuro' : 'claro';
+  // La marca es "dark mode puro": por defecto siempre oscuro, sin importar la preferencia del
+  // sistema. El usuario puede cambiar a claro con el selector y esa elección sí se recuerda.
+  return 'oscuro';
 }
 
 export function guardarTema(tema: Tema): void {
