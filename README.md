@@ -40,10 +40,26 @@ calcula las estadísticas ella misma a partir del historial real de partidos fin
 
 ### Cobertura actual
 
-Solo se pueden buscar equipos de las competiciones del plan gratuito (TIER_ONE) de football-data.org: Premier
-League, Championship, LaLiga, Bundesliga, Serie A, Ligue 1, Eredivisie, Primeira Liga, Brasileirão, Champions
-League, Eurocopa y Mundial. Esto incluye clubes como Barcelona, Real Madrid, Villarreal, Bayern, PSG, Juventus, etc.
-Fuera de esas competiciones no hay datos de temporada actual disponibles gratis en ningún proveedor conocido.
+Se pueden buscar equipos de las competiciones del plan gratuito (TIER_ONE) de football-data.org: Premier League,
+Championship, LaLiga, Bundesliga, Serie A, Ligue 1, Eredivisie, Primeira Liga, Brasileirão, Champions League,
+Eurocopa y Mundial (Barcelona, Real Madrid, Villarreal, Bayern, PSG, Juventus, etc.), **más la Liga FUTVE
+(Venezuela)** vía [TheSportsDB](https://www.thesportsdb.com/) (`backend/src/proveedores/theSportsDb.ts`), el único
+proveedor gratuito verificado que cubre esa liga. Fuera de estas competiciones no hay datos de temporada actual
+disponibles gratis en ningún proveedor conocido.
+
+Ningún proveedor gratuito (football-data.org, TheSportsDB, ni el descartado API-Football) expone remates a puerta,
+corners, tarjetas, faltas, fuera de juego, convocatorias o lesiones — la tarjeta de equipo muestra estas secciones
+marcadas honestamente como "No disponible" en vez de inventar números. Integrar esto requeriría una fuente de pago
+(ej. el plan pago de API-Football) o una fuente abierta que aún no se ha identificado.
+
+### Muestra robusta para las estadísticas (y por qué importa)
+
+Las estadísticas de un equipo se calculan sobre sus últimos ~12 partidos finalizados. A inicio de temporada eso
+puede no alcanzar (un equipo con 1-2 partidos jugados); en ese caso football-data.org completa la muestra con la
+temporada anterior. Aun así, el motor de probabilidad (`motorProbabilidad.ts`) "suaviza" (shrinkage bayesiano) los
+promedios calculados sobre muestras muy chicas hacia un promedio típico de liga, y pondera el historial H2H dando
+más peso a los enfrentamientos más recientes — así un solo resultado atípico de inicio de temporada no distorsiona
+la probabilidad final.
 
 ## Requisitos previos
 
@@ -99,9 +115,10 @@ búsquedas siguientes son instantáneas porque se resuelven contra Supabase.
 
 ## Estructura del proyecto
 
-- `backend/src/proveedores/footballData.ts` — único proveedor de datos en vivo.
+- `backend/src/proveedores/footballData.ts` — proveedor principal (ligas europeas + Champions/Eurocopa/Mundial).
+- `backend/src/proveedores/theSportsDb.ts` — proveedor adicional, solo para la Liga FUTVE.
 - `backend/src/analitica/calculoForma.ts` — calcula promedios de goles y forma reciente desde el historial real.
-- `backend/src/analitica/motorProbabilidad.ts` — modelo de Poisson + forma + H2H.
+- `backend/src/analitica/motorProbabilidad.ts` — modelo de Poisson + forma + H2H, con suavizado por tamaño de muestra.
 - `backend/src/repositorios/equiposRepo.ts` — toda la lectura/escritura de Supabase.
 - `backend/src/rutas/equipos.ts` — orquesta: Supabase primero, API si falta o está vencido.
 - `frontend/src/paginas/Inicio.tsx` — buscador.

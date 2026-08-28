@@ -27,6 +27,7 @@ function filaAPartido(fila: any, local: Equipo, visitante: Equipo): Partido {
     competicionNombre: fila.competicion_nombre ?? 'Desconocida',
     ligaIdProveedor: fila.liga_id_proveedor,
     temporada: fila.temporada,
+    etapa: fila.etapa ?? null,
     fechaHoraIso: fila.fecha_hora,
     estado: fila.estado,
     local,
@@ -41,6 +42,8 @@ function filaAEstadisticas(fila: any): EstadisticasEquipo {
     equipoId: fila.equipo_id,
     temporada: fila.temporada,
     partidosAnalizados: fila.partidos_analizados ?? 0,
+    partidosComoLocal: fila.partidos_como_local ?? 0,
+    partidosComoVisitante: fila.partidos_como_visitante ?? 0,
     promedioGolesFavor: Number(fila.promedio_goles_favor ?? 0),
     promedioGolesContra: Number(fila.promedio_goles_contra ?? 0),
     promedioGolesFavorLocal: Number(fila.promedio_goles_favor_local ?? 0),
@@ -114,6 +117,7 @@ export async function guardarPartido(partido: Partido): Promise<void> {
     competicion_nombre: partido.competicionNombre,
     liga_id_proveedor: partido.ligaIdProveedor,
     temporada: partido.temporada,
+    etapa: partido.etapa,
     fecha_hora: partido.fechaHoraIso,
     estado: partido.estado,
     goles_local: partido.golesLocal,
@@ -183,6 +187,8 @@ export async function guardarEstadisticas(estadisticas: EstadisticasEquipo): Pro
     equipo_id: estadisticas.equipoId,
     temporada: estadisticas.temporada,
     partidos_analizados: estadisticas.partidosAnalizados,
+    partidos_como_local: estadisticas.partidosComoLocal,
+    partidos_como_visitante: estadisticas.partidosComoVisitante,
     promedio_goles_favor: estadisticas.promedioGolesFavor,
     promedio_goles_contra: estadisticas.promedioGolesContra,
     promedio_goles_favor_local: estadisticas.promedioGolesFavorLocal,
@@ -199,11 +205,29 @@ export async function guardarEstadisticas(estadisticas: EstadisticasEquipo): Pro
 // ── Catálogo de búsqueda (equipos de las competiciones libres de football-data.org) ──────────────
 
 /** ¿Ya se sincronizó el catálogo alguna vez? Evita repetir la sincronización costosa en cada búsqueda. */
-export async function catalogoTieneDatos(): Promise<boolean> {
+/** ¿Ya hay algún equipo de football-data.org (cualquier competición menos VE1/FUTVE) en el catálogo? */
+export async function catalogoTieneEquiposFootballData(): Promise<boolean> {
   if (!supabase) return false;
-  const { count, error } = await supabase.from('catalogo_equipos').select('*', { count: 'exact', head: true });
+  const { count, error } = await supabase
+    .from('catalogo_equipos')
+    .select('*', { count: 'exact', head: true })
+    .neq('competencia_codigo', 'VE1');
   if (error) {
-    log(`Falló comprobar el catálogo: ${error.message}`);
+    log(`Falló comprobar el catálogo (football-data): ${error.message}`);
+    return false;
+  }
+  return (count ?? 0) > 0;
+}
+
+/** ¿Ya se sincronizó el catálogo de la Liga FUTVE (TheSportsDB)? */
+export async function catalogoTieneEquiposFutve(): Promise<boolean> {
+  if (!supabase) return false;
+  const { count, error } = await supabase
+    .from('catalogo_equipos')
+    .select('*', { count: 'exact', head: true })
+    .eq('competencia_codigo', 'VE1');
+  if (error) {
+    log(`Falló comprobar el catálogo (FUTVE): ${error.message}`);
     return false;
   }
   return (count ?? 0) > 0;

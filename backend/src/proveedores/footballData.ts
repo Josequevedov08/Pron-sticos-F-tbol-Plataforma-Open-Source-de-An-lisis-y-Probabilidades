@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { entorno, tieneFootballData } from '../config/env';
-import type { Partido, Equipo, EstadoPartido, EquipoCatalogo } from '../modelos/tipos';
+import type { Partido, Equipo, EstadoPartido, EquipoCatalogo, PosicionTabla } from '../modelos/tipos';
 
 /**
  * football-data.org es el único proveedor de datos en vivo.
@@ -84,6 +84,7 @@ function mapearPartido(match: any): Partido {
     competicionNombre: match.competition?.name ?? 'Desconocida',
     ligaIdProveedor: match.competition?.id ?? null,
     temporada,
+    etapa: match.stage ?? null,
     fechaHoraIso: match.utcDate,
     estado: mapearEstado(match.status),
     local: mapearEquipo(match.homeTeam),
@@ -145,25 +146,74 @@ async function obtenerProximoPartido(equipoId: number): Promise<Partido | null> 
   );
 }
 
-/** Últimos partidos finalizados de un equipo — insumo para calcular sus estadísticas nosotros mismos. */
-async function obtenerUltimosPartidosFinalizados(equipoId: number, limite: number): Promise<Partido[]> {
+/** Un solo pedido de partidos finalizados, opcionalmente acotado a una temporada concreta. */
+async function pedirPartidosFinalizados(equipoId: number, limite: number, temporada?: number): Promise<Partido[]> {
   return conGuardas(
-    `ultimos-finalizados:${equipoId}`,
+    `finalizados:${equipoId}:${temporada ?? 'actual'}`,
     async () => {
-      const { data } = await CLIENTE.get(`/teams/${equipoId}/matches`, { params: { status: 'FINISHED', limit: limite } });
+      const params: Record<string, unknown> = { status: 'FINISHED', limit: limite };
+      if (temporada !== undefined) params.season = temporada;
+      const { data } = await CLIENTE.get(`/teams/${equipoId}/matches`, { params });
       return (data.matches ?? []).map(mapearPartido);
     },
     [],
   );
 }
 
-/** Historial de enfrentamientos directos, a partir del ID de un partido concreto entre esos dos equipos. */
+/**
+ * Últimos partidos finalizados de un equipo — insumo para calcular sus estadísticas nosotros mismos.
+ *
+ * BUG CORREGIDO: por defecto, este endpoint de football-data.org solo devuelve partidos de la
+ * temporada EN CURSO. A inicio de temporada eso puede ser 1 o 2 partidos — una muestra demasiado
+ * pequeña para promedios de goles confiables (causaba probabilidades absurdas, ej. favoreciendo a
+ * un equipo débil sobre uno fuerte por un solo resultado casual). Ahora, si la temporada actual no
+ * alcanza el tamaño de muestra pedido, se completa con partidos de la temporada anterior hasta
+ * juntar una muestra real y robusta de hasta `limite` partidos (recomendado: 10-15).
+ */
+async function obtenerUltimosPartidosFinalizados(equipoId: number, temporadaActual: number, limite: number): Promise<Partido[]> {
+  const deTemporadaActual = await pedirPartidosFinalizados(equipoId, limite, temporadaActual);
+  if (deTemporadaActual.length >= limite) return deTemporadaActual;
+
+  const faltantes = limite - deTemporadaActual.length;
+  const deTemporadaAnterior = await pedirPartidosFinalizados(equipoId, faltantes, temporadaActual - 1);
+
+  const combinados = [...deTemporadaActual, ...deTemporadaAnterior];
+  combinados.sort((a, b) => b.fechaHoraIso.localeCompare(a.fechaHoraIso)); // más reciente primero
+  return combinados.slice(0, limite);
+}
+
+/**
+ * Posición de un equipo en la tabla de su liga (solo aplica a formato de liga regular con tabla
+ * única de tipo "TOTAL" — competiciones de copa/eliminatoria no tienen esto y deben mostrar la
+ * fase del partido en su lugar).
+ */
+async function obtenerPosicionEnTabla(ligaIdProveedor: number, equipoId: number): Promise<PosicionTabla | null> {
+  return conGuardas(
+    `tabla:${ligaIdProveedor}`,
+    async () => {
+      const { data } = await CLIENTE.get(`/competitions/${ligaIdProveedor}/standings`);
+      const tabla = data.standings?.find((s: any) => s.type === 'TOTAL')?.table;
+      if (!tabla) return null;
+      const fila = tabla.find((f: any) => f.team?.id === equipoId);
+      if (!fila) return null;
+      return { equipoId, posicion: fila.position, totalEquipos: tabla.length };
+    },
+    null,
+  );
+}
+
+/**
+ * Historial de enfrentamientos directos, a partir del ID de un partido concreto entre esos dos
+ * equipos. Se ordena explícitamente de más reciente a más antiguo — el motor de probabilidad
+ * pondera por recencia y depende de este orden, no se puede asumir que la API ya lo entregue así.
+ */
 async function obtenerHistorialEnfrentamientos(partidoId: number): Promise<Partido[]> {
   return conGuardas(
     `h2h:${partidoId}`,
     async () => {
       const { data } = await CLIENTE.get(`/matches/${partidoId}/head2head`, { params: { limit: 10 } });
-      return (data.matches ?? []).map(mapearPartido);
+      const partidos: Partido[] = (data.matches ?? []).map(mapearPartido);
+      return partidos.sort((a, b) => b.fechaHoraIso.localeCompare(a.fechaHoraIso));
     },
     [],
   );
@@ -176,4 +226,5 @@ export const proveedorFootballData = {
   obtenerProximoPartido,
   obtenerUltimosPartidosFinalizados,
   obtenerHistorialEnfrentamientos,
+  obtenerPosicionEnTabla,
 };

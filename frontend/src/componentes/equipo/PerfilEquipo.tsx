@@ -1,16 +1,27 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { EscudoEquipo } from '../comunes/EscudoEquipo';
 import { Tooltip } from '../comunes/Tooltip';
 import { agregarApuesta } from '../../servicios/historialLocal';
 import { alternarFavorito, esFavorito } from '../../servicios/favoritosLocal';
+import { formatearFechaHoraUtc4 } from '../../servicios/formatoFecha';
+import { etiquetaFase, etiquetaPosicion } from '../../servicios/etiquetasFase';
 
 interface Props {
   datos: any;
 }
 
+/** Filas de métricas que ningún proveedor gratuito conocido expone todavía (ver README). */
+const METRICAS_NO_DISPONIBLES = ['Remates a puerta', 'Tiros de esquina', 'Tarjetas amarillas', 'Faltas', 'Fuera de juego'];
+
 /** Tarjeta de probabilidades individual: modelo de Poisson, 1X2, rendimiento pasado de ambos equipos e historial H2H. */
 export function PerfilEquipo({ datos }: Props) {
   const [favorito, setFavorito] = useState<boolean | null>(null);
+  const [yaJugada, setYaJugada] = useState(false);
+  // `useRef`, no `useState`: el guard tiene que ser síncrono e inmediato. Con estado de React,
+  // dos clics disparados en el mismo tick (antes de que React vuelva a renderizar) ven el mismo
+  // valor "viejo" a través del closure y ambos pasan la validación — justo el bug de duplicados
+  // que se pedía evitar. Una ref se muta al instante, sin esperar un re-render.
+  const enviadoRef = useRef(false);
 
   if (!datos?.proximoPartido) {
     return (
@@ -20,15 +31,31 @@ export function PerfilEquipo({ datos }: Props) {
     );
   }
 
-  const { proximoPartido, competicionNombre, probabilidad, estadisticasLocal, estadisticasVisitante, historialEnfrentamientos } = datos;
+  const {
+    proximoPartido,
+    competicionNombre,
+    probabilidad,
+    estadisticasLocal,
+    estadisticasVisitante,
+    historialEnfrentamientos,
+    posicionLocal,
+    posicionVisitante,
+  } = datos;
   const yaFavorito = favorito ?? esFavorito(proximoPartido.local.id);
+  const insigniaLocal = etiquetaPosicion(posicionLocal) ?? etiquetaFase(proximoPartido.etapa);
+  const insigniaVisitante = etiquetaPosicion(posicionVisitante) ?? etiquetaFase(proximoPartido.etapa);
 
+  // Evita que hacer clic varias veces seguidas (incluso en el mismo tick, antes de un re-render)
+  // cree registros duplicados en el Historial Personal.
   const jugar = () => {
+    if (enviadoRef.current) return;
+    enviadoRef.current = true;
     agregarApuesta({
       descripcion: `${proximoPartido.local.nombre} vs ${proximoPartido.visitante.nombre}`,
       competicionNombre,
       probabilidadEstimada: probabilidad ? Math.max(probabilidad.probabilidadLocal, probabilidad.probabilidadVisitante) : 0,
     });
+    setYaJugada(true); // solo para reflejarlo visualmente en el botón
   };
 
   return (
@@ -51,7 +78,7 @@ export function PerfilEquipo({ datos }: Props) {
             {proximoPartido.local.nombre} vs {proximoPartido.visitante.nombre}
           </h3>
           <p style={{ margin: 0, fontSize: 13, color: 'var(--color-texto-secundario)' }}>
-            {new Date(proximoPartido.fechaHoraIso).toLocaleString('es-ES')}
+            {formatearFechaHoraUtc4(proximoPartido.fechaHoraIso)}
           </p>
         </div>
         <BotonFavorito
@@ -68,17 +95,17 @@ export function PerfilEquipo({ datos }: Props) {
         />
       </div>
 
-      {/* Escudos */}
+      {/* Escudos, con localía explícita e insignia de posición/fase */}
       <div
         style={{
           display: 'flex',
           gap: 28,
-          alignItems: 'center',
+          alignItems: 'flex-start',
           justifyContent: 'center',
           padding: '8px 24px 26px',
         }}
       >
-        <EquipoConNombre equipo={proximoPartido.local} />
+        <EquipoConNombre equipo={proximoPartido.local} etiqueta="Local" insignia={insigniaLocal} />
         <span
           style={{
             fontSize: 12,
@@ -88,11 +115,12 @@ export function PerfilEquipo({ datos }: Props) {
             border: '1px solid var(--color-borde)',
             borderRadius: 999,
             padding: '5px 11px',
+            marginTop: 14,
           }}
         >
           VS
         </span>
-        <EquipoConNombre equipo={proximoPartido.visitante} />
+        <EquipoConNombre equipo={proximoPartido.visitante} etiqueta="Visitante" insignia={insigniaVisitante} />
       </div>
 
       {probabilidad ? (
@@ -135,6 +163,19 @@ export function PerfilEquipo({ datos }: Props) {
           <RendimientoEquipo nombre={proximoPartido.local.nombre} estadisticas={estadisticasLocal} />
           <RendimientoEquipo nombre={proximoPartido.visitante.nombre} estadisticas={estadisticasVisitante} />
         </div>
+        <p style={{ fontSize: 11.5, color: 'var(--color-texto-secundario)', margin: '10px 0 0' }}>
+          Remates a puerta, corners, tarjetas, faltas y fuera de juego: no disponibles en la fuente gratuita actual
+          (ningún proveedor libre que usamos expone estas métricas para la temporada en curso).
+        </p>
+      </SeccionDivisoria>
+
+      {/* Bajas y ausencias */}
+      <SeccionDivisoria titulo="Bajas y ausencias">
+        <p style={{ margin: 0, fontSize: 13, color: 'var(--color-texto-secundario)' }}>
+          No disponible con la fuente gratuita actual. Ningún proveedor libre que usamos expone convocatorias,
+          lesiones o sanciones — esta sección quedará lista para poblarse en cuanto se integre una fuente que sí las
+          cubra.
+        </p>
       </SeccionDivisoria>
 
       {/* H2H */}
@@ -156,7 +197,7 @@ export function PerfilEquipo({ datos }: Props) {
                 <span style={{ color: 'var(--color-texto)' }}>
                   {p.local.nombre} <strong>{p.golesLocal ?? '-'}</strong> — <strong>{p.golesVisitante ?? '-'}</strong> {p.visitante.nombre}
                 </span>
-                <span>{new Date(p.fechaHoraIso).toLocaleDateString('es-ES')}</span>
+                <span>{formatearFechaHoraUtc4(p.fechaHoraIso).split(',')[0]}</span>
               </div>
             ))}
           </div>
@@ -167,18 +208,20 @@ export function PerfilEquipo({ datos }: Props) {
       <div style={{ padding: '20px 24px 24px' }}>
         <button
           onClick={jugar}
+          disabled={yaJugada}
           style={{
             width: '100%',
-            background: 'var(--color-primario)',
-            color: 'var(--color-primario-texto)',
-            border: 'none',
+            background: yaJugada ? 'var(--color-superficie-alterna)' : 'var(--color-primario)',
+            color: yaJugada ? 'var(--color-texto-secundario)' : 'var(--color-primario-texto)',
+            border: yaJugada ? '1px solid var(--color-borde)' : 'none',
             borderRadius: 10,
             padding: '13px 22px',
             fontWeight: 700,
             fontSize: 14.5,
+            cursor: yaJugada ? 'default' : 'pointer',
           }}
         >
-          Jugar esta selección
+          {yaJugada ? '✓ Guardada en tu historial' : 'Jugar este partido'}
         </button>
       </div>
     </div>
@@ -254,10 +297,29 @@ function BotonFavorito({ activo, onClick }: { activo: boolean; onClick: () => vo
   );
 }
 
-function EquipoConNombre({ equipo }: { equipo: { nombre: string; escudoUrl: string } }) {
+function EquipoConNombre({
+  equipo,
+  etiqueta,
+  insignia,
+}: {
+  equipo: { nombre: string; escudoUrl: string };
+  etiqueta: 'Local' | 'Visitante';
+  insignia?: string | null;
+}) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, flex: 1, maxWidth: 140 }}>
-      <EscudoEquipo url={equipo.escudoUrl} nombre={equipo.nombre} tamano={52} />
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, flex: 1, maxWidth: 150 }}>
+      <span
+        style={{
+          fontSize: 10.5,
+          fontWeight: 700,
+          letterSpacing: '0.05em',
+          textTransform: 'uppercase',
+          color: 'var(--color-texto-secundario)',
+        }}
+      >
+        {etiqueta}
+      </span>
+      <EscudoEquipo url={equipo.escudoUrl} nombre={equipo.nombre} tamano={52} insignia={insignia} />
       <span style={{ fontSize: 13, fontWeight: 600, textAlign: 'center' }}>{equipo.nombre}</span>
     </div>
   );
@@ -277,6 +339,9 @@ function RendimientoEquipo({ nombre, estadisticas }: { nombre: string; estadisti
             etiqueta={<Tooltip termino="forma reciente">Forma reciente</Tooltip>}
             valor={estadisticas.ultimosResultados?.length ? estadisticas.ultimosResultados.join(' ') : 'sin datos'}
           />
+          {METRICAS_NO_DISPONIBLES.map((m) => (
+            <FilaDato key={m} etiqueta={m} valor="No disponible" atenuado />
+          ))}
         </div>
       ) : (
         <p style={{ margin: 0, fontSize: 12.5, color: 'var(--color-texto-secundario)' }}>Sin estadísticas disponibles todavía.</p>
@@ -285,11 +350,13 @@ function RendimientoEquipo({ nombre, estadisticas }: { nombre: string; estadisti
   );
 }
 
-function FilaDato({ etiqueta, valor }: { etiqueta: React.ReactNode; valor: string }) {
+function FilaDato({ etiqueta, valor, atenuado }: { etiqueta: React.ReactNode; valor: string; atenuado?: boolean }) {
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
       <span style={{ color: 'var(--color-texto-secundario)' }}>{etiqueta}</span>
-      <span style={{ fontWeight: 600 }}>{valor}</span>
+      <span style={{ fontWeight: atenuado ? 400 : 600, color: atenuado ? 'var(--color-texto-secundario)' : 'var(--color-texto)', fontStyle: atenuado ? 'italic' : 'normal' }}>
+        {valor}
+      </span>
     </div>
   );
 }

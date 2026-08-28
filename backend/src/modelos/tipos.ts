@@ -14,6 +14,8 @@ export interface Partido {
   competicionNombre: string;
   ligaIdProveedor: number | null;
   temporada: number | null;
+  /** Fase del partido tal como la entrega el proveedor (ej. "REGULAR_SEASON", "LAST_16", "QUARTER_FINALS"). */
+  etapa: string | null;
   fechaHoraIso: string;
   estado: EstadoPartido;
   local: Equipo;
@@ -26,6 +28,8 @@ export interface EstadisticasEquipo {
   equipoId: number;
   temporada: number;
   partidosAnalizados: number;
+  partidosComoLocal: number;
+  partidosComoVisitante: number;
   promedioGolesFavor: number;
   promedioGolesContra: number;
   promedioGolesFavorLocal: number;
@@ -38,4 +42,11 @@ export interface EstadisticasEquipo {
 /** Un equipo del catálogo de búsqueda (equipos de las ligas cubiertas por el plan gratuito). */
 export interface EquipoCatalogo extends Equipo {
   competenciaCodigo: string;
+}
+
+/** Posición de un equipo en la tabla de su competición (solo aplica a formato de liga regular). */
+export interface PosicionTabla {
+  equipoId: number;
+  posicion: number;
+  totalEquipos: number;
 }

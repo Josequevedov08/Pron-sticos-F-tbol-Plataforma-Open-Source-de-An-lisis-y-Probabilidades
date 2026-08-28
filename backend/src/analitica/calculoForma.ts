@@ -6,6 +6,11 @@ import type { Partido, EstadisticasEquipo } from '../modelos/tipos';
  * gratuito expone ya un endpoint de "estadísticas de equipo" para la
  * temporada actual, así que se calculan aquí mismo — más transparente además:
  * cualquiera puede revisar exactamente cómo se obtiene cada promedio.
+ *
+ * El listado de `partidos` puede combinar la temporada actual con la anterior
+ * (ver `footballData.obtenerUltimosPartidosFinalizados`) para tener una
+ * muestra robusta incluso a inicio de temporada, cuando un equipo puede tener
+ * apenas 1 o 2 partidos jugados en la temporada en curso.
  */
 export function calcularEstadisticasDesdeHistorial(equipoId: number, temporada: number, partidos: Partido[]): EstadisticasEquipo {
   const finalizados = partidos.filter((p) => p.estado === 'finalizado' && p.golesLocal !== null && p.golesVisitante !== null);
@@ -47,6 +52,8 @@ export function calcularEstadisticasDesdeHistorial(equipoId: number, temporada: 
     equipoId,
     temporada,
     partidosAnalizados: n,
+    partidosComoLocal,
+    partidosComoVisitante,
     promedioGolesFavor: promedio(golesFavorTotal, n),
     promedioGolesContra: promedio(golesContraTotal, n),
     promedioGolesFavorLocal: promedio(golesFavorLocal, partidosComoLocal),

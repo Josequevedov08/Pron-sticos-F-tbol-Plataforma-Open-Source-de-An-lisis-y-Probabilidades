@@ -24,6 +24,11 @@ export interface ResultadoProbabilidad {
 
 const MAX_GOLES_SIMULADOS = 8;
 
+/** Promedio de goles "típico" de una liga, usado como ancla para suavizar muestras pequeñas. */
+const PROMEDIO_GOLES_LIGA = 1.3;
+/** Cuántos partidos "de referencia" pesa el ancla — cuanto más bajo, menos se corrige una muestra chica. */
+const FUERZA_SUAVIZADO = 4;
+
 /** Factorial simple, suficiente para goles de fútbol (0-8). */
 function factorial(n: number): number {
   return n <= 1 ? 1 : n * factorial(n - 1);
@@ -35,21 +40,48 @@ function poisson(k: number, lambda: number): number {
   return (Math.exp(-lambda) * Math.pow(lambda, k)) / factorial(k);
 }
 
-/** Ajusta el peso del historial H2H sobre el promedio base de goles (máx. ±15%). */
-function factorAjusteH2H(historial: Partido[], equipoId: number, esLocal: boolean): number {
-  const relevantes = historial.filter((p) => p.golesLocal !== null && p.golesVisitante !== null);
-  if (relevantes.length === 0) return 1;
-  let golesAFavorTotal = 0;
-  for (const partido of relevantes) {
+/**
+ * "Encoge" un promedio calculado sobre pocos partidos hacia el promedio típico de liga
+ * (regresión a la media / shrinkage bayesiano simple).
+ *
+ * BUG CORREGIDO: a inicio de temporada un equipo puede tener 1 solo partido jugado; usar ese
+ * promedio tal cual (ej. 5 goles en un partido único) distorsionaba el modelo por completo. Con
+ * `n` partidos reales, el promedio se pondera contra `FUERZA_SUAVIZADO` partidos "de liga
+ * promedio": con muestras grandes (10-15 partidos) el efecto es mínimo; con muestras de 1-2
+ * partidos, el modelo desconfía de ese dato y se acerca al promedio típico en vez de creérselo
+ * literal.
+ */
+function suavizar(promedio: number, n: number): number {
+  return (n * promedio + FUERZA_SUAVIZADO * PROMEDIO_GOLES_LIGA) / (n + FUERZA_SUAVIZADO);
+}
+
+/**
+ * Promedio de goles a favor de `equipoId` en su historial de enfrentamientos directos,
+ * ponderando más los partidos más recientes (decaimiento exponencial) que los antiguos —
+ * un 5-1 de hace tres temporadas debe pesar menos que el resultado del año pasado.
+ */
+function promedioH2HPonderado(historialOrdenadoDesc: Partido[], equipoId: number): number | null {
+  const relevantes = historialOrdenadoDesc.filter((p) => p.golesLocal !== null && p.golesVisitante !== null);
+  if (relevantes.length === 0) return null;
+  const DECAIMIENTO = 0.85;
+  let sumaPonderada = 0;
+  let sumaPesos = 0;
+  relevantes.forEach((partido, indice) => {
     const jugoDeLocal = partido.local.id === equipoId;
-    golesAFavorTotal += jugoDeLocal ? (partido.golesLocal ?? 0) : (partido.golesVisitante ?? 0);
-  }
-  const promedioH2H = golesAFavorTotal / relevantes.length;
-  // Si el promedio H2H es mayor al típico (~1.3 goles), sube el factor; si es menor, lo baja.
-  const referencia = 1.3;
-  const desviacion = (promedioH2H - referencia) / referencia;
-  const factor = 1 + Math.max(-0.15, Math.min(0.15, desviacion * 0.3));
-  return esLocal ? factor : factor;
+    const golesAFavor = jugoDeLocal ? (partido.golesLocal ?? 0) : (partido.golesVisitante ?? 0);
+    const peso = Math.pow(DECAIMIENTO, indice); // índice 0 = el más reciente (mayor peso)
+    sumaPonderada += golesAFavor * peso;
+    sumaPesos += peso;
+  });
+  return sumaPesos > 0 ? sumaPonderada / sumaPesos : null;
+}
+
+/** Ajusta el peso del historial H2H sobre el promedio base de goles (máx. ±15%). */
+function factorAjusteH2H(historial: Partido[], equipoId: number): number {
+  const promedioH2H = promedioH2HPonderado(historial, equipoId);
+  if (promedioH2H === null) return 1;
+  const desviacion = (promedioH2H - PROMEDIO_GOLES_LIGA) / PROMEDIO_GOLES_LIGA;
+  return 1 + Math.max(-0.15, Math.min(0.15, desviacion * 0.3));
 }
 
 export function calcularProbabilidadPartido(
@@ -61,24 +93,31 @@ export function calcularProbabilidadPartido(
 ): ResultadoProbabilidad | null {
   if (!estadisticasLocal || !estadisticasVisitante) return null;
 
-  const ajusteLocal = factorAjusteH2H(historialH2H, estadisticasLocal.equipoId, true);
-  const ajusteVisitante = factorAjusteH2H(historialH2H, estadisticasVisitante.equipoId, false);
+  const ajusteLocal = factorAjusteH2H(historialH2H, estadisticasLocal.equipoId);
+  const ajusteVisitante = factorAjusteH2H(historialH2H, estadisticasVisitante.equipoId);
+
+  // Cada promedio se suaviza con el tamaño de muestra real que lo respalda (ver `suavizar`), para
+  // que un equipo con 1-2 partidos jugados en la temporada no arrastre un promedio ruidoso.
+  const golesFavorLocal = suavizar(
+    estadisticasLocal.promedioGolesFavorLocal || estadisticasLocal.promedioGolesFavor,
+    estadisticasLocal.partidosComoLocal || estadisticasLocal.partidosAnalizados,
+  );
+  const golesContraVisitanteComoVisitante = suavizar(
+    estadisticasVisitante.promedioGolesContraVisitante || estadisticasVisitante.promedioGolesContra,
+    estadisticasVisitante.partidosComoVisitante || estadisticasVisitante.partidosAnalizados,
+  );
+  const golesFavorVisitante = suavizar(
+    estadisticasVisitante.promedioGolesFavorVisitante || estadisticasVisitante.promedioGolesFavor,
+    estadisticasVisitante.partidosComoVisitante || estadisticasVisitante.partidosAnalizados,
+  );
+  const golesContraLocalComoLocal = suavizar(
+    estadisticasLocal.promedioGolesContraLocal || estadisticasLocal.promedioGolesContra,
+    estadisticasLocal.partidosComoLocal || estadisticasLocal.partidosAnalizados,
+  );
 
   // Fuerza ofensiva local combinada con fuerza defensiva visitante, y viceversa.
-  const golesEsperadosLocal = Math.max(
-    0.1,
-    ((estadisticasLocal.promedioGolesFavorLocal || estadisticasLocal.promedioGolesFavor) +
-      (estadisticasVisitante.promedioGolesContraVisitante || estadisticasVisitante.promedioGolesContra)) /
-      2 *
-      ajusteLocal,
-  );
-  const golesEsperadosVisitante = Math.max(
-    0.1,
-    ((estadisticasVisitante.promedioGolesFavorVisitante || estadisticasVisitante.promedioGolesFavor) +
-      (estadisticasLocal.promedioGolesContraLocal || estadisticasLocal.promedioGolesContra)) /
-      2 *
-      ajusteVisitante,
-  );
+  const golesEsperadosLocal = Math.max(0.1, ((golesFavorLocal + golesContraVisitanteComoVisitante) / 2) * ajusteLocal);
+  const golesEsperadosVisitante = Math.max(0.1, ((golesFavorVisitante + golesContraLocalComoLocal) / 2) * ajusteVisitante);
 
   let probLocal = 0;
   let probEmpate = 0;
