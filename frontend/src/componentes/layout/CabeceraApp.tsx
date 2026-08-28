@@ -18,18 +18,37 @@ export function CabeceraApp({ tema, onCambiarTema }: Props) {
     <header
       style={{
         borderBottom: '1px solid var(--color-borde)',
-        background: 'var(--color-superficie)',
+        background: 'var(--color-fondo)',
         position: 'sticky',
         top: 0,
         zIndex: 40,
+        backdropFilter: 'blur(8px)',
       }}
     >
       <div
         className="contenedor"
-        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '14px 20px' }}
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '16px 20px' }}
       >
-        <NavLink to="/" style={{ fontWeight: 700, fontSize: 18, textDecoration: 'none', color: 'var(--color-texto)' }}>
-          ⚽ Pronósticos Fútbol
+        <NavLink
+          to="/"
+          style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 800, fontSize: 17, textDecoration: 'none', color: 'var(--color-texto)' }}
+        >
+          <span
+            style={{
+              display: 'inline-flex',
+              width: 26,
+              height: 26,
+              borderRadius: 7,
+              background: 'var(--color-primario)',
+              color: 'var(--color-primario-texto)',
+              alignItems: 'center',
+              justifyContent: 'center',
+              fontSize: 14,
+            }}
+          >
+            ⚽
+          </span>
+          Pronósticos Fútbol
         </NavLink>
         <nav style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
           {enlaces.map((enlace) => (
