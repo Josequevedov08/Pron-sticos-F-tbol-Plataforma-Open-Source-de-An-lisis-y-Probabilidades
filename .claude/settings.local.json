@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(//c/Users/Administrator/Documents/App de Apuesta/**)",
+      "Bash(mkdir -p backend/src/config backend/src/proveedores backend/src/cache backend/src/modelos backend/src/analitica backend/src/rutas backend/src/trabajos backend/src/utilidades frontend/src/componentes/layout frontend/src/componentes/inicio frontend/src/componentes/comunes frontend/src/componentes/ligas frontend/src/componentes/equipo frontend/src/paginas frontend/src/servicios frontend/src/datos frontend/src/estilos)",
+      "Bash(npm install *)",
+      "Bash(npm run *)",
+      "Bash(cd \"/c/Users/Administrator/Documents/App de Apuesta\" && npm run build:frontend 2>&1 | tail -150)",
+      "Read(//c/Users/Administrator/Documents/App de Apuesta/backend/**)",
+      "Bash(cp .env.example .env)",
+      "Bash(curl -s http://localhost:4000/api/salud)",
+      "Bash(curl -s http://localhost:4000/api/ligas)",
+      "Bash(powershell -NoProfile -Command \"Get-Process -Id 8136 -ErrorAction SilentlyContinue | Select-Object Id,ProcessName,Path\")",
+      "Bash(powershell -NoProfile -Command 'Get-CimInstance Win32_Process -Filter \"Name='\\\\''node.exe'\\\\''\" | Where-Object { $_.CommandLine -like '\\\\''*servidor.ts*'\\\\'' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }')"
+    ]
+  }
+}
